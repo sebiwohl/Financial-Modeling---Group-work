@@ -1,0 +1,368 @@
+"""Steady Equity Fund — interactive strategy explorer (2270 Financial Modeling group assignment)."""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+from plotly.subplots import make_subplots
+
+from data import load_data
+from strategy import (ann_stats, breakeven_cost, build_backtest, fmt_table, path_mdd, realized_vol,
+                      run_portfolio, sharpe, simulate_paths, target_weights, wealth_index)
+
+C_STRAT, C_MKT, C_MIX, C_GREY = "#257de0", "#f47230", "#00b894", "#9c9c9c"
+END = "2025-12-31"
+DEFAULTS = dict(universe="US market index (1927–2025)", target=15, window=21, cap=100, cost=10, fee=0.0)
+
+st.set_page_config(page_title="Steady Equity Fund", page_icon="📉", layout="wide")
+
+
+# ------------------------------------------------------------------------------------ data
+@st.cache_data(ttl=24 * 3600, show_spinner="Downloading data from the French Data Library, FRED and Yahoo Finance …")
+def get_data():
+    return load_data(END)
+
+
+@st.cache_data(show_spinner=False)
+def run(universe_etf: bool, target, window, cap, cost, start, end):
+    d, _ = get_data()
+    r_risky = d["spy_px"].pct_change().dropna() if universe_etf else d["mkt_d"]
+    return build_backtest(r_risky, d["rf_d"], target=target, window=window, cap=cap, cost=cost, start=start, end=end)
+
+
+@st.cache_data(show_spinner=False)
+def sharpe_grid(universe_etf, targets, windows, cap, cost, start, end):
+    d, _ = get_data()
+    r_risky = d["spy_px"].pct_change().dropna() if universe_etf else d["mkt_d"]
+    out = pd.DataFrame(index=[f"{w}d" for w in windows], columns=[f"{t:.0%}" for t in targets], dtype=float)
+    for win in windows:
+        for tv in targets:
+            r = build_backtest(r_risky, d["rf_d"], target=tv, window=win, cap=cap, cost=cost, start=start, end=end)
+            out.loc[f"{win}d", f"{tv:.0%}"] = sharpe(r["bt"]["net"], r["rf"])
+    return out
+
+
+@st.cache_data(show_spinner=False)
+def cost_curve(universe_etf, target, window, cap, start, end, costs):
+    d, _ = get_data()
+    r_risky = d["spy_px"].pct_change().dropna() if universe_etf else d["mkt_d"]
+    r = build_backtest(r_risky, d["rf_d"], target=target, window=window, cap=cap, cost=0, start=start, end=end)
+    return [sharpe(run_portfolio(r["w"], r["r_m"], r["rf_m"], c)["net"], r["rf"]) for c in costs]
+
+
+# ------------------------------------------------------------------------------------ sidebar
+def reset():
+    for k, v in DEFAULTS.items():
+        st.session_state[k] = v
+
+for k, v in DEFAULTS.items():
+    st.session_state.setdefault(k, v)
+
+data, source = get_data()
+with st.sidebar:
+    st.header("Strategy assumptions")
+    universe = st.radio("Investment universe", ["US market index (1927–2025)", "SPY ETF, investable (1993–2025)"],
+                        key="universe", help="Index version: Fama-French US market, long history, no costs in the index. "
+                        "ETF version: SPY, the product a client can actually buy.")
+    etf = universe.startswith("SPY")
+    target = st.slider("Target volatility (% p.a.)", 5, 30, key="target",
+                       help="The fund scales equities so that expected volatility is about this level.") / 100
+    window = st.select_slider("Volatility window (trading days)", [10, 21, 63, 126], key="window",
+                              help="Days of daily returns used to estimate realised volatility.")
+    cap = st.slider("Maximum equity weight (%)", 50, 150, step=10, key="cap",
+                    help="100% = no leverage. Above 100% the fund borrows at T-bill + 1%.") / 100
+    cost = st.slider("Transaction cost (bps, one-way)", 0, 50, key="cost",
+                     help="Cost per unit of equity traded.") / 1e4
+    fee = st.slider("Management fee (% p.a.)", 0.0, 1.5, step=0.05, key="fee",
+                    help="Deducted monthly from the strategy return. The notebook's headline tables use 0.") / 100
+
+    first_year = 1993 if etf else 1927
+    years = st.slider("Sample period", first_year, 2025, (first_year, 2025))
+    st.button("Reset to prospectus settings", on_click=reset, width="stretch")
+    st.caption(f"Data: {source}.")
+
+start, end = f"{years[0]}-01", f"{years[1]}-12"
+if years[1] - years[0] < 3:
+    st.warning("Choose a sample of at least 3 years.")
+    st.stop()
+
+res = run(etf, target, window, cap, cost, start, end)
+bt, mix, bench, rf = res["bt"], res["mix"], res["bench"], res["rf"]
+net = bt["net"] - fee / 12
+bname = "SPY buy-and-hold" if etf else "US market"
+infl = data["cpi"].interpolate().pct_change()
+
+# ------------------------------------------------------------------------------------ header + KPIs
+st.title("📉 Steady Equity Fund")
+st.caption("A volatility-managed US equity portfolio · 2270 Financial Modeling group assignment · "
+           f"{bt.index[0]} to {bt.index[-1]} · all numbers net of {cost * 1e4:.0f} bps transaction costs"
+           + (f" and {fee:.2%} management fee" if fee else ""))
+
+s_net = ann_stats(net, rf, bench, infl)
+s_b = ann_stats(bench, rf, bench, infl)
+c = st.columns(6)
+c[0].metric("CAGR", f"{s_net['CAGR']:.2%}", f"{(s_net['CAGR'] - s_b['CAGR']) * 100:+.2f} pp vs benchmark")
+c[1].metric("Volatility", f"{s_net['Ann. volatility']:.2%}", f"{(s_net['Ann. volatility'] - s_b['Ann. volatility']) * 100:+.2f} pp",
+            delta_color="inverse")
+c[2].metric("Sharpe ratio", f"{s_net['Sharpe ratio']:.2f}", f"{s_net['Sharpe ratio'] - s_b['Sharpe ratio']:+.2f}")
+c[3].metric("Max drawdown", f"{s_net['Max drawdown']:.1%}", f"{(s_net['Max drawdown'] - s_b['Max drawdown']) * 100:+.1f} pp")
+c[4].metric("Alpha (ann.)", f"{s_net['Alpha (ann.)']:.2%}", f"t = {s_net['Alpha t-stat (Newey-West)']:.2f}", delta_color="off")
+c[5].metric("Beta", f"{s_net['Beta']:.2f}", "not annualised", delta_color="off")
+
+tabs = st.tabs(["Performance", "How the rule works", "Risk & crises", "Robustness", "10-year simulation", "About"])
+
+# ------------------------------------------------------------------------------------ tab 1: performance
+with tabs[0]:
+    fig = go.Figure()
+    for name, r, col in [("Steady Equity (net)", net, C_STRAT), (f"Constant mix {res['wbar']:.0%} (net)", mix["net"], C_MIX),
+                         (bname, bench, C_MKT)]:
+        wi = wealth_index(r)
+        fig.add_scatter(x=wi.index.to_timestamp(), y=wi.values, name=name, line=dict(color=col, width=2),
+                        hovertemplate="%{x|%b %Y}: $%{y:,.2f}<extra>" + name + "</extra>")
+    fig.update_yaxes(type="log", tickprefix="$", title="Value of $1 invested (log scale)")
+    fig.update_layout(title="Growth of $1, starting at 1", height=470, hovermode="x unified",
+                      legend=dict(orientation="h", y=1.08), margin=dict(l=10, r=10, t=70, b=10))
+    st.plotly_chart(fig, width="stretch")
+
+    table = pd.DataFrame({
+        "Steady Equity (net)": ann_stats(net, rf, bench, infl),
+        "Steady Equity (gross)": ann_stats(bt["gross"], rf, bench, infl),
+        f"Constant mix {res['wbar']:.0%} (net)": ann_stats(mix["net"], rf, bench, infl),
+        bname: ann_stats(bench, rf, bench, infl),
+    })
+    table.loc["Average equity weight"] = [res["wbar"]] * 3 + [1.0]
+    table.loc["Annual turnover"] = [12 * bt["turnover"].mean()] * 2 + [12 * mix["turnover"].mean(), 0.0]
+    table.loc["Annual cost drag"] = [12 * (bt["gross"] - bt["net"]).mean()] * 2 + [12 * (mix["gross"] - mix["net"]).mean(), 0.0]
+    st.subheader("Performance measures")
+    st.dataframe(fmt_table(table), width="stretch")
+    st.caption(f"Alpha, beta and information ratio are measured against the {bname}. Alpha is annualised; **beta is not**. "
+               "t-statistics use Newey-West standard errors (6 lags). The constant mix holds the strategy's average "
+               "equity weight every month: it answers whether timing adds value or the fund just holds less equity.")
+
+    st.subheader("What this means")
+    sr_s, sr_b, sr_m = s_net["Sharpe ratio"], s_b["Sharpe ratio"], table.iloc[:, 2]["Sharpe ratio"]
+    t_alpha = s_net["Alpha t-stat (Newey-West)"]
+    st.markdown(
+        f"- **Risk-adjusted return:** Sharpe ratio {sr_s:.2f} vs {sr_b:.2f} for the {bname} "
+        f"and {sr_m:.2f} for a constant mix with the same average equity weight. "
+        + ("Timing the equity weight added value beyond simply holding less equity." if sr_s > sr_m + 0.005 else
+           "Most of the benefit comes from holding less equity, not from the timing itself.") + "\n"
+        f"- **Cost of safety:** CAGR is {abs(s_net['CAGR'] - s_b['CAGR']) * 100:.2f} pp "
+        f"{'below' if s_net['CAGR'] < s_b['CAGR'] else 'above'} the benchmark, with volatility "
+        f"{s_net['Ann. volatility']:.1%} instead of {s_b['Ann. volatility']:.1%} (beta {s_net['Beta']:.2f}).\n"
+        f"- **Downside:** worst peak-to-trough loss {s_net['Max drawdown']:.1%} vs {s_b['Max drawdown']:.1%}; "
+        f"worst 12 months {s_net['Worst 12 months']:.1%} vs {s_b['Worst 12 months']:.1%}.\n"
+        f"- **Alpha:** {s_net['Alpha (ann.)']:.2%} a year (t = {t_alpha:.2f}) — "
+        + ("statistically significant at the 5% level." if abs(t_alpha) > 1.96 else
+           "not statistically distinguishable from zero at the 5% level.") + "\n"
+        f"- **Implementation:** annual turnover {12 * bt['turnover'].mean():.0%}, costing "
+        f"{12 * (bt['gross'] - bt['net']).mean():.2%} a year at {cost * 1e4:.0f} bps."
+    )
+
+# ------------------------------------------------------------------------------------ tab 2: the rule
+with tabs[1]:
+    st.markdown(
+        r"""**The rule (rebalanced every month-end).** Estimate the market's realised volatility $\hat\sigma$ from the last
+`window` daily returns, annualised with $\sqrt{252}$. Next month the fund holds
+$w=\min(\sigma^*/\hat\sigma,\,w^{max})$ in equities and the rest in 1-month T-bills. Calm markets → fully invested;
+turbulent markets → the fund moves into cash. Only information known at the previous month-end is used (`.shift(1)`),
+so there is **no look-ahead bias**.""")
+    sig_last = res["sigma"].iloc[-1]
+    w_next = float(np.clip(target / sig_last, 0, cap))
+    k = st.columns(3)
+    k[0].metric(f"Realised volatility, {res['sigma'].index[-1]}", f"{sig_last:.1%}")
+    k[1].metric("Target volatility", f"{target:.0%}")
+    k[2].metric(f"Equity weight for {res['sigma'].index[-1] + 1}", f"{w_next:.0%}", f"{1 - w_next:.0%} in T-bills", delta_color="off")
+
+    rec = data["usrec"].reindex(bt.index).fillna(0)
+    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.08,
+                        subplot_titles=("Realised market volatility (prior month) vs target", "Equity weight"))
+    t = bt.index.to_timestamp()
+    fig.add_scatter(x=t, y=res["sigma"].shift(1).reindex(bt.index).values, name="Realised volatility",
+                    line=dict(color=C_MKT, width=1), row=1, col=1)
+    fig.add_hline(y=target, line_dash="dash", line_color="#333", row=1, col=1,
+                  annotation_text=f"target {target:.0%}", annotation_position="top left")
+    fig.add_scatter(x=t, y=bt["weight"].values, name="Equity weight", line=dict(color=C_STRAT, width=1), row=2, col=1)
+    on = rec.values > 0.5
+    i = 0
+    while i < len(on):
+        if on[i]:
+            j = i
+            while j + 1 < len(on) and on[j + 1]:
+                j += 1
+            for r_ in (1, 2):
+                fig.add_vrect(x0=t[i], x1=t[j] + pd.offsets.MonthEnd(0), fillcolor="#cccccc", opacity=0.35,
+                              line_width=0, layer="below", row=r_, col=1)
+            i = j + 1
+        else:
+            i += 1
+    fig.update_yaxes(tickformat=".0%", row=1, col=1)
+    fig.update_yaxes(tickformat=".0%", range=[0, max(1.05, cap + 0.05)], row=2, col=1)
+    fig.update_layout(height=560, showlegend=False, margin=dict(l=10, r=10, t=50, b=10))
+    st.plotly_chart(fig, width="stretch")
+    st.caption("Grey bands: NBER recessions. The fund de-risks in the crises of 1929–32, 1987, 2000–02, 2008 and 2020.")
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Average equity weight", f"{res['wbar']:.0%}")
+    c2.metric("Months fully invested", f"{(bt['weight'] >= cap - 1e-9).mean():.0%}")
+    c3.metric("Months with a trade > 5% of portfolio", f"{(bt['turnover'].iloc[1:] > 0.05).mean():.0%}")
+
+# ------------------------------------------------------------------------------------ tab 3: risk
+with tabs[2]:
+    fig = go.Figure()
+    for name, r, col in [(bname, bench, C_MKT), ("Steady Equity (net)", net, C_STRAT)]:
+        wi = wealth_index(r)
+        dd = wi / wi.cummax() - 1
+        fig.add_scatter(x=dd.index.to_timestamp(), y=dd.values, name=f"{name} (max {dd.min():.0%})",
+                        line=dict(color=col, width=1.2), fill="tozeroy" if col == C_STRAT else None,
+                        fillcolor="rgba(37,125,224,0.15)")
+    fig.update_yaxes(tickformat=".0%")
+    fig.update_layout(title="Drawdown from previous peak", height=380, hovermode="x unified",
+                      legend=dict(orientation="h", y=1.12), margin=dict(l=10, r=10, t=70, b=10))
+    st.plotly_chart(fig, width="stretch")
+
+    ex_s, ex_m = net - rf, bench - rf
+    if len(ex_s) > 72:
+        rb = ex_s.rolling(60).cov(ex_m) / ex_m.rolling(60).var()
+        ra = 12 * (ex_s.rolling(60).mean() - rb * ex_m.rolling(60).mean())
+        fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.1,
+                            subplot_titles=("Rolling 60-month beta", "Rolling 60-month alpha (p.a.)"))
+        fig.add_scatter(x=rb.index.to_timestamp(), y=rb.values, line=dict(color=C_STRAT, width=1.3), row=1, col=1)
+        fig.add_hline(y=1, line_dash="dash", line_color=C_GREY, row=1, col=1)
+        fig.add_scatter(x=ra.index.to_timestamp(), y=ra.values, line=dict(color=C_STRAT, width=1.3), row=2, col=1)
+        fig.add_hline(y=0, line_dash="dash", line_color=C_GREY, row=2, col=1)
+        fig.update_yaxes(tickformat=".0%", row=2, col=1)
+        fig.update_layout(height=470, showlegend=False, margin=dict(l=10, r=10, t=50, b=10))
+        st.plotly_chart(fig, width="stretch")
+
+    if not etf:
+        st.subheader("Crisis episodes")
+        crises = {"Great Depression": ("1929-09", "1932-06"), "Black Monday 1987": ("1987-10", "1987-11"),
+                  "Dot-com bust": ("2000-09", "2002-09"), "Global financial crisis": ("2007-11", "2009-02"),
+                  "COVID crash": ("2020-02", "2020-03"), "COVID rebound": ("2020-04", "2020-12"),
+                  "2022 inflation shock": ("2022-01", "2022-09")}
+        rows = []
+        for name, (a, b) in crises.items():
+            if pd.Period(a, "M") < bt.index[0] or pd.Period(b, "M") > bt.index[-1]:
+                continue
+            rows.append({"Episode": name, "Period": f"{a} to {b}",
+                         bname: f"{(1 + bench.loc[a:b]).prod() - 1:.1%}",
+                         "Steady Equity (net)": f"{(1 + net.loc[a:b]).prod() - 1:.1%}",
+                         "Avg equity weight": f"{bt.loc[a:b, 'weight'].mean():.0%}"})
+        st.dataframe(pd.DataFrame(rows).set_index("Episode"), width="stretch")
+        st.caption("The rule cushions slow-building crashes (1929–32, 2000–02, 2008) but cannot avoid sudden ones "
+                   "(1987, Feb 2020) and misses part of fast rebounds.")
+    else:
+        st.info("Switch to the index version to see the crisis table (it covers 1929–2022; SPY starts in 1993).")
+
+# ------------------------------------------------------------------------------------ tab 4: robustness
+with tabs[3]:
+    st.markdown("Is the result an accident of one parameter choice? Each cell is the **net Sharpe ratio** over the selected "
+                "sample, using your current cap and cost settings.")
+    targets = (0.08, 0.10, 0.12, 0.15, 0.18, 0.20, 0.25)
+    windows = (10, 21, 63, 126)
+    heat = sharpe_grid(etf, targets, windows, cap, cost, start, end)
+    fig = go.Figure(go.Heatmap(z=heat.values, x=heat.columns, y=heat.index, colorscale="Blues", zmin=heat.values.min() - 0.02,
+                               text=np.round(heat.values, 2), texttemplate="%{text}", hovertemplate="target %{x}, window %{y}: %{z:.2f}<extra></extra>"))
+    fig.update_layout(title=f"Net Sharpe ratio by target volatility and window ({bname}: {s_b['Sharpe ratio']:.2f})",
+                      xaxis_title="Target volatility", yaxis_title="Estimation window", height=360,
+                      xaxis_type="category", yaxis_type="category", yaxis_autorange="reversed",
+                      margin=dict(l=10, r=10, t=60, b=10))
+    st.plotly_chart(fig, width="stretch")
+    n_above = int((heat.values > s_b["Sharpe ratio"]).sum())
+    st.caption(f"{n_above} of {heat.size} parameter combinations beat the {bname}'s Sharpe ratio.")
+
+    costs = tuple(np.arange(0, 0.0101, 0.0005))
+    sr_c = cost_curve(etf, target, window, cap, start, end, costs)
+    fig = go.Figure()
+    fig.add_scatter(x=[c_ * 1e4 for c_ in costs], y=sr_c, name="Steady Equity", line=dict(color=C_STRAT, width=2))
+    fig.add_hline(y=s_b["Sharpe ratio"], line_dash="dash", line_color=C_MKT, annotation_text=bname)
+    fig.add_vline(x=cost * 1e4, line_dash="dot", line_color=C_GREY, annotation_text="your setting")
+    fig.update_layout(title="Net Sharpe ratio vs one-way transaction cost", xaxis_title="Cost (bps)", yaxis_title="Sharpe ratio",
+                      height=340, margin=dict(l=10, r=10, t=60, b=10))
+    st.plotly_chart(fig, width="stretch")
+    be = breakeven_cost(res["w"], res["r_m"], res["rf_m"], s_b["Sharpe ratio"])
+    st.markdown("**Break-even cost** (net Sharpe = benchmark Sharpe): " +
+                ("strategy is below the benchmark even before costs." if be == 0 else
+                 "above 500 bps." if np.isnan(be) else f"**{be * 1e4:.0f} bps** one-way."))
+
+# ------------------------------------------------------------------------------------ tab 5: simulation
+with tabs[4]:
+    st.markdown("A block bootstrap resamples **12-month blocks of actual history** (same months for strategy and benchmark), "
+                "keeping crashes, fat tails and volatility clustering. It is a resampling of the past, not a forecast.")
+    sc = st.columns(3)
+    w0 = sc[0].number_input("Initial investment ($)", 1_000, 10_000_000, 100_000, step=10_000)
+    horizon = sc[1].slider("Horizon (years)", 3, 30, 10)
+    n_paths = sc[2].select_slider("Simulated paths", [1_000, 5_000, 10_000], value=10_000)
+    R = pd.DataFrame({"s": net, "m": bench}).values
+    ps, pm = simulate_paths(R, horizon * 12, n_paths, w0)
+
+    fig = make_subplots(rows=1, cols=2, shared_yaxes=True, subplot_titles=("Steady Equity (net)", bname))
+    yrs = np.arange(1, horizon * 12 + 1) / 12
+    for j, (p, col, fill) in enumerate([(ps, C_STRAT, "rgba(37,125,224,"), (pm, C_MKT, "rgba(244,114,48,")], start=1):
+        q = np.percentile(p, [5, 25, 50, 75, 95], axis=0)
+        for lo, hi, a in [(0, 4, 0.15), (1, 3, 0.30)]:
+            fig.add_scatter(x=np.r_[yrs, yrs[::-1]], y=np.r_[q[hi], q[lo][::-1]], fill="toself", fillcolor=f"{fill}{a})",
+                            line=dict(width=0), hoverinfo="skip", showlegend=False, row=1, col=j)
+        fig.add_scatter(x=yrs, y=q[2], line=dict(color=col, width=2), name="Median", showlegend=False, row=1, col=j)
+        fig.add_hline(y=w0, line_dash="dash", line_color="#333", row=1, col=j)
+    fig.update_yaxes(tickprefix="$", tickformat=",.0f")
+    fig.update_xaxes(title="Years")
+    fig.update_layout(height=420, margin=dict(l=10, r=10, t=50, b=10),
+                      title=f"Simulated wealth of ${w0:,.0f} (5th–95th and 25th–75th percentile bands, median line)")
+    st.plotly_chart(fig, width="stretch")
+
+    def summ(p):
+        term, mdd = p[:, -1], path_mdd(p, w0)
+        q = np.percentile(term, [5, 25, 50, 75, 95])
+        return [f"${v:,.0f}" for v in q] + [f"{(term < w0).mean():.1%}", f"{np.median(mdd):.1%}", f"{(mdd < -0.30).mean():.1%}"]
+    idx = ["5th percentile", "25th percentile", "Median", "75th percentile", "95th percentile",
+           f"Probability of a loss after {horizon} years", "Median worst drawdown along the path",
+           "Probability of a drawdown worse than -30%"]
+    st.dataframe(pd.DataFrame({"Steady Equity (net)": summ(ps), bname: summ(pm)}, index=idx), width="stretch")
+
+# ------------------------------------------------------------------------------------ tab 6: about
+with tabs[5]:
+    a, b = st.columns([3, 2])
+    with a:
+        st.markdown(
+            """### The fund
+**Steady Equity Fund** is a volatility-managed US equity portfolio for retail investors who want stock-market
+growth with smaller losses in crises. The only decision is how much to hold in equities: more when markets are calm,
+less when they are turbulent. The rest sits in 1-month US T-bills.
+
+### Data (all via APIs, as in the notebook)
+| Series | Source |
+|---|---|
+| US market return and T-bill (daily, 1926–2025) | Kenneth R. French Data Library, `pandas_datareader` |
+| SPY adjusted close (daily, 1993–2025) | Yahoo Finance, `yfinance` |
+| NBER recession indicator, CPI (monthly) | FRED CSV endpoint |
+
+### Main limitations
+- **Backtest, not a promise:** past results; the Great Depression and WWII dominate the long sample.
+- **Alpha is modest and partly explained by factors:** once the Fama-French five factors and momentum are added in the
+  notebook, alpha is statistically zero; the benefit is mostly lower risk.
+- **Trading:** the signal is measured at the month-end close and traded at that close; a one-day delay changes little (notebook Table 9b).
+- **Concentration:** one market, one cash asset. No diversification across countries or bonds.
+- **Survivorship:** the index and SPY include only what existed; the index does not reflect delistings the way a live fund would.
+- **Taxes and slippage** beyond the cost assumption are ignored.""")
+    with b:
+        st.markdown(
+            """### Group
+| Name | Student number |
+|---|---|
+| Ben Joris Schroeder | 79769 |
+| Jakob Koenig Fraschetti | 78779 |
+| Julius Veith | 78867 |
+| Silas Constantin Krapp | 78949 |
+| Sebastian Wohlkönig | 74764 |
+
+### Consistency with the notebook
+The app imports the same functions as the notebook (`realized_vol`, `target_weights`, `run_portfolio`, `ann_stats`).
+With the default settings (15% target, 21 days, 100% cap, 10 bps, no fee, 1927–2025) it reproduces the prospectus: Sharpe 0.50,
+alpha 1.12% (t = 2.17), beta 0.74. `tests/test_consistency.py` checks this automatically.
+
+### AI use
+The app was written with the help of Claude Code (Anthropic) and checked against the notebook through automated tests.
+
+Source: [github.com/sebiwohl/Financial-Modeling---Group-work](https://github.com/sebiwohl/Financial-Modeling---Group-work)""")
