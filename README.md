@@ -14,14 +14,15 @@ information from the previous month-end is used (no look-ahead).
 ```bash
 git clone https://github.com/sebiwohl/Financial-Modeling---Group-work.git
 cd Financial-Modeling---Group-work
-pip install -r requirements.txt
-streamlit run app.py
+pip install -r requirements.txt   # Python 3.10–3.13
+streamlit run app.py   # or: python -m streamlit run app.py
 ```
 
 ## Deploy on Streamlit Community Cloud
 
 1. Go to <https://share.streamlit.io>, sign in with GitHub and click **Create app**.
 2. Repository: `sebiwohl/Financial-Modeling---Group-work`, branch `main`, main file `app.py`.
+   Under **Advanced settings** choose **Python 3.12** (the pinned versions in `requirements.txt` are tested with it).
 3. Click **Deploy**. No secrets or API keys are needed.
 
 ## Data

@@ -13,7 +13,8 @@ from strategy import (ann_stats, breakeven_cost, build_backtest, fmt_table, path
 
 C_STRAT, C_MKT, C_MIX, C_GREY = "#257de0", "#f47230", "#00b894", "#9c9c9c"
 END = "2025-12-31"
-DEFAULTS = dict(universe="US market index (1927–2025)", target=15, window=21, cap=100, cost=10, fee=0.0)
+DEFAULTS = dict(universe="US market index (1927–2025)", target=15, window=21, cap=100, cost=10, fee=0.0,
+                years=(1927, 2025))
 
 st.set_page_config(page_title="Steady Equity Fund", page_icon="📉", layout="wide")
 
@@ -71,14 +72,17 @@ with st.sidebar:
     window = st.select_slider("Volatility window (trading days)", [10, 21, 63, 126], key="window",
                               help="Days of daily returns used to estimate realised volatility.")
     cap = st.slider("Maximum equity weight (%)", 50, 150, step=10, key="cap",
-                    help="100% = no leverage. Above 100% the fund borrows at T-bill + 1%.") / 100
+                    help="100% = no leverage, as in the fund, which never borrows. Values above 100% are shown for "
+                    "analysis only: the strategy then borrows at the T-bill rate + 1%.") / 100
     cost = st.slider("Transaction cost (bps, one-way)", 0, 50, key="cost",
                      help="Cost per unit of equity traded.") / 1e4
     fee = st.slider("Management fee (% p.a.)", 0.0, 1.5, step=0.05, key="fee",
                     help="Deducted monthly from the strategy return. The notebook's headline tables use 0.") / 100
 
     first_year = 1993 if etf else 1927
-    years = st.slider("Sample period", first_year, 2025, (first_year, 2025))
+    if st.session_state["years"][0] < first_year:  # switching to the ETF universe: SPY starts in 1993
+        st.session_state["years"] = (first_year, 2025)
+    years = st.slider("Sample period", first_year, 2025, key="years")
     st.button("Reset to prospectus settings", on_click=reset, width="stretch")
     st.caption(f"Data: {source}.")
 
@@ -101,7 +105,7 @@ st.caption("A volatility-managed US equity portfolio · 2270 Financial Modeling 
 
 s_net = ann_stats(net, rf, bench, infl)
 s_b = ann_stats(bench, rf, bench, infl)
-c = st.columns(6)
+c = st.columns(7)
 c[0].metric("CAGR", f"{s_net['CAGR']:.2%}", f"{(s_net['CAGR'] - s_b['CAGR']) * 100:+.2f} pp vs benchmark")
 c[1].metric("Volatility", f"{s_net['Ann. volatility']:.2%}", f"{(s_net['Ann. volatility'] - s_b['Ann. volatility']) * 100:+.2f} pp",
             delta_color="inverse")
@@ -109,6 +113,7 @@ c[2].metric("Sharpe ratio", f"{s_net['Sharpe ratio']:.2f}", f"{s_net['Sharpe rat
 c[3].metric("Max drawdown", f"{s_net['Max drawdown']:.1%}", f"{(s_net['Max drawdown'] - s_b['Max drawdown']) * 100:+.1f} pp")
 c[4].metric("Alpha (ann.)", f"{s_net['Alpha (ann.)']:.2%}", f"t = {s_net['Alpha t-stat (Newey-West)']:.2f}", delta_color="off")
 c[5].metric("Beta", f"{s_net['Beta']:.2f}", "not annualised", delta_color="off")
+c[6].metric("Information ratio", f"{s_net['Information ratio (ann.)']:.2f}", "alpha / residual volatility", delta_color="off")
 
 tabs = st.tabs(["Performance", "How the rule works", "Risk & crises", "Robustness", "10-year simulation", "About"])
 
@@ -138,11 +143,14 @@ with tabs[0]:
     st.dataframe(fmt_table(table), width="stretch")
     st.caption(f"Alpha, beta and information ratio are measured against the {bname}. Alpha is annualised; **beta is not**. "
                "t-statistics use Newey-West standard errors (6 lags). The constant mix holds the strategy's average "
-               "equity weight every month: it answers whether timing adds value or the fund just holds less equity.")
+               "equity weight every month: it answers whether timing adds value or the fund just holds less equity. "
+               "Its weight is the strategy's average over the whole sample, so this benchmark uses hindsight; "
+               "the strategy itself only uses information available at the time.")
 
     st.subheader("What this means")
     sr_s, sr_b, sr_m = s_net["Sharpe ratio"], s_b["Sharpe ratio"], table.iloc[:, 2]["Sharpe ratio"]
     t_alpha = s_net["Alpha t-stat (Newey-West)"]
+    beta_s, ir_s = s_net["Beta"], s_net["Information ratio (ann.)"]
     st.markdown(
         f"- **Risk-adjusted return:** Sharpe ratio {sr_s:.2f} vs {sr_b:.2f} for the {bname} "
         f"and {sr_m:.2f} for a constant mix with the same average equity weight. "
@@ -156,6 +164,12 @@ with tabs[0]:
         f"- **Alpha:** {s_net['Alpha (ann.)']:.2%} a year (t = {t_alpha:.2f}) — "
         + ("statistically significant at the 5% level." if abs(t_alpha) > 1.96 else
            "not statistically distinguishable from zero at the 5% level.") + "\n"
+        f"- **Beta:** {beta_s:.2f} — a 10% move of the {bname} moved the fund by about {10 * beta_s:.1f}% on average "
+        "(beta is not annualised). The fund carries less market risk, most of all in turbulent months.\n"
+        f"- **Information ratio:** {ir_s:.2f} — each percentage point of risk not explained by the market earned "
+        f"{abs(ir_s):.2f} points of alpha a year"
+        + (" (negative: this extra risk was not rewarded)." if ir_s < 0 else
+           ", a modest but positive reward." if ir_s < 0.5 else ", a strong reward.") + "\n"
         f"- **Implementation:** annual turnover {12 * bt['turnover'].mean():.0%}, costing "
         f"{12 * (bt['gross'] - bt['net']).mean():.2%} a year at {cost * 1e4:.0f} bps."
     )
@@ -204,7 +218,8 @@ so there is **no look-ahead bias**.""")
     st.caption("Grey bands: NBER recessions. The fund de-risks in the crises of 1929–32, 1987, 2000–02, 2008 and 2020.")
     c1, c2, c3 = st.columns(3)
     c1.metric("Average equity weight", f"{res['wbar']:.0%}")
-    c2.metric("Months fully invested", f"{(bt['weight'] >= cap - 1e-9).mean():.0%}")
+    c2.metric("Months fully invested" if cap <= 1 else f"Months at the {cap:.0%} cap",
+              f"{(bt['weight'] >= cap - 1e-9).mean():.0%}")
     c3.metric("Months with a trade > 5% of portfolio", f"{(bt['turnover'].iloc[1:] > 0.05).mean():.0%}")
 
 # ------------------------------------------------------------------------------------ tab 3: risk
@@ -235,25 +250,25 @@ with tabs[2]:
         fig.update_layout(height=470, showlegend=False, margin=dict(l=10, r=10, t=50, b=10))
         st.plotly_chart(fig, width="stretch")
 
-    if not etf:
-        st.subheader("Crisis episodes")
-        crises = {"Great Depression": ("1929-09", "1932-06"), "Black Monday 1987": ("1987-10", "1987-11"),
-                  "Dot-com bust": ("2000-09", "2002-09"), "Global financial crisis": ("2007-11", "2009-02"),
-                  "COVID crash": ("2020-02", "2020-03"), "COVID rebound": ("2020-04", "2020-12"),
-                  "2022 inflation shock": ("2022-01", "2022-09")}
-        rows = []
-        for name, (a, b) in crises.items():
-            if pd.Period(a, "M") < bt.index[0] or pd.Period(b, "M") > bt.index[-1]:
-                continue
-            rows.append({"Episode": name, "Period": f"{a} to {b}",
-                         bname: f"{(1 + bench.loc[a:b]).prod() - 1:.1%}",
-                         "Steady Equity (net)": f"{(1 + net.loc[a:b]).prod() - 1:.1%}",
-                         "Avg equity weight": f"{bt.loc[a:b, 'weight'].mean():.0%}"})
+    st.subheader("Crisis episodes")
+    crises = {"Great Depression": ("1929-09", "1932-06"), "Black Monday 1987": ("1987-10", "1987-11"),
+              "Dot-com bust": ("2000-09", "2002-09"), "Global financial crisis": ("2007-11", "2009-02"),
+              "COVID crash": ("2020-02", "2020-03"), "COVID rebound": ("2020-04", "2020-12"),
+              "2022 inflation shock": ("2022-01", "2022-09")}
+    rows = []
+    for name, (a, b) in crises.items():
+        if pd.Period(a, "M") < bt.index[0] or pd.Period(b, "M") > bt.index[-1]:
+            continue
+        rows.append({"Episode": name, "Period": f"{a} to {b}",
+                     bname: f"{(1 + bench.loc[a:b]).prod() - 1:.1%}",
+                     "Steady Equity (net)": f"{(1 + net.loc[a:b]).prod() - 1:.1%}",
+                     "Avg equity weight": f"{bt.loc[a:b, 'weight'].mean():.0%}"})
+    if rows:
         st.dataframe(pd.DataFrame(rows).set_index("Episode"), width="stretch")
         st.caption("The rule cushions slow-building crashes (1929–32, 2000–02, 2008) but cannot avoid sudden ones "
                    "(1987, Feb 2020) and misses part of fast rebounds.")
     else:
-        st.info("Switch to the index version to see the crisis table (it covers 1929–2022; SPY starts in 1993).")
+        st.info("No crisis episode lies fully inside the selected sample period.")
 
 # ------------------------------------------------------------------------------------ tab 4: robustness
 with tabs[3]:
@@ -327,8 +342,8 @@ with tabs[5]:
     with a:
         st.markdown(
             """### The fund
-**Steady Equity Fund** is a volatility-managed US equity portfolio for retail investors who want stock-market
-growth with smaller losses in crises. The only decision is how much to hold in equities: more when markets are calm,
+**Steady Equity Fund** is a volatility-managed US equity portfolio for private investors aged roughly 45–65,
+advised by wealth managers and private banks, who want stock-market growth with smaller losses in crises. The only decision is how much to hold in equities: more when markets are calm,
 less when they are turbulent. The rest sits in 1-month US T-bills.
 
 ### Data (all via APIs, as in the notebook)
@@ -344,7 +359,8 @@ less when they are turbulent. The rest sits in 1-month US T-bills.
   notebook, alpha is statistically zero; the benefit is mostly lower risk.
 - **Trading:** the signal is measured at the month-end close and traded at that close; a one-day delay changes little (notebook Table 9b).
 - **Concentration:** one market, one cash asset. No diversification across countries or bonds.
-- **Survivorship:** the index and SPY include only what existed; the index does not reflect delistings the way a live fund would.
+- **Survivorship:** no bias at stock level — the French index includes stocks that were later delisted, and the fund
+  holds the whole index. It exists at country level: the US had an exceptional century that an investor in 1927 could not know about.
 - **Taxes and slippage** beyond the cost assumption are ignored.""")
     with b:
         st.markdown(
