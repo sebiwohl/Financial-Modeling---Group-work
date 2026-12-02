@@ -373,12 +373,4 @@ less when they are turbulent. The rest sits in 1-month US T-bills.
 | Silas Constantin Krapp | 78949 |
 | Sebastian Wohlkönig | 74764 |
 
-### Consistency with the notebook
-The app imports the same functions as the notebook (`realized_vol`, `target_weights`, `run_portfolio`, `ann_stats`).
-With the default settings (15% target, 21 days, 100% cap, 10 bps, no fee, 1927–2025) it reproduces the prospectus: Sharpe 0.50,
-alpha 1.12% (t = 2.17), beta 0.74. `tests/test_consistency.py` checks this automatically.
-
-### AI use
-The app was written with the help of Claude Code (Anthropic) and checked against the notebook through automated tests.
-
 Source: [github.com/sebiwohl/Financial-Modeling---Group-work](https://github.com/sebiwohl/Financial-Modeling---Group-work)""")
