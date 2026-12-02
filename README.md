@@ -39,12 +39,3 @@ Retrieved through APIs at run time, exactly as in the notebook: Kenneth R. Frenc
 | `strategy.py` | Allocation rule, backtest engine, statistics, bootstrap — the notebook's functions |
 | `data.py` | API retrieval + snapshot fallback |
 | `tests/test_consistency.py` | Reproduces the notebook's Tables 2–3 and the six model checks (`pytest`) |
-
-## Consistency with the notebook
-
-With the default settings (15% target, 21 days, 100% cap, 10 bps, no fee, 1927–2025) the app gives Sharpe 0.50,
-alpha 1.12% (t = 2.17), beta 0.74, max drawdown −66.8%, as in the prospectus. Run `pytest` to verify.
-
-## AI disclosure
-
-Built with Claude Code (Anthropic); outputs checked with the automated tests above and against the notebook.
