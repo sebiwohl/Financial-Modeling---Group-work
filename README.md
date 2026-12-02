@@ -14,7 +14,7 @@ information from the previous month-end is used (no look-ahead).
 ```bash
 git clone https://github.com/sebiwohl/Financial-Modeling---Group-work.git
 cd Financial-Modeling---Group-work
-pip install -r requirements.txt   # Python 3.10–3.13
+pip install -r requirements.txt   # Python 3.11–3.14
 streamlit run app.py   # or: python -m streamlit run app.py
 ```
 
