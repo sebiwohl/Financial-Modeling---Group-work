@@ -1,24 +1,45 @@
+# Adapted from Streamlit's bundled bi-dashboard theme template (light only),
+# with the fund's blue accent and IBM Plex fonts.
 [theme]
 base = "light"
 primaryColor = "#2563eb"
-backgroundColor = "#fafafa"
-secondaryBackgroundColor = "#f4f4f5"
-textColor = "#171717"
-linkColor = "#2563eb"
-borderColor = "#e8e8e8"
-showWidgetBorder = false
-baseRadius = "0.5rem"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f4f4f6"
+codeBackgroundColor = "#f4f4f6"
+textColor = "#16171d"
+linkColor = "#1d4ed8"
+borderColor = "#e4e4ea"
+codeTextColor = "#3e3f52"
+greenColor = "#16a34a"
+redColor = "#dc2626"
+grayColor = "#71727f"
 font = "IBM Plex Sans:https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap"
 headingFont = "IBM Plex Sans:https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap"
 codeFont = "IBM Plex Mono:https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap"
-headingFontWeights = [500, 500, 500, 500, 500, 500]
-headingFontSizes = ["2rem", "1.25rem", "1.1rem", "1rem", "1rem", "1rem"]
+baseFontSize = 14
+codeFontSize = "13px"
+headingFontSizes = ["28px", "20px", "16px", "15px", "14px", "12px"]
+headingFontWeights = [600, 600, 600, 600, 500, 500]
+metricValueFontSize = "1.75rem"
+metricValueFontWeight = 600
+baseRadius = "0.75rem"
+buttonRadius = "0.5rem"
+showWidgetBorder = true
+showSidebarBorder = true
+linkUnderline = false
 chartCategoricalColors = ["#2563eb", "#737373", "#a3a3a3", "#8a8a8a"]
+dataframeBorderColor = "#e4e4ea"
+dataframeHeaderBackgroundColor = "#f7f7fa"
+dataframeHeaderTextColor = "#5a5b6b"
 
 [theme.sidebar]
-backgroundColor = "#f4f4f5"
-secondaryBackgroundColor = "#ffffff"
-borderColor = "#e8e8e8"
+backgroundColor = "#fafafc"
+secondaryBackgroundColor = "#f0f0f5"
+codeBackgroundColor = "#f0f0f5"
+textColor = "#16171d"
+borderColor = "#e4e4ea"
+primaryColor = "#2563eb"
+linkColor = "#1d4ed8"
 
 [server]
 headless = true
