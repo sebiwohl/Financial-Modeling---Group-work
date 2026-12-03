@@ -172,7 +172,7 @@ with tabs[0]:
         bname: ann_stats(bench, rf, bench, infl),
     })
     table.loc["Average equity weight"] = [res["wbar"]] * 3 + [1.0]
-    table.loc["Annual turnover"] = [12 * bt["turnover"].mean()] * 2 + [12 * mix["turnover"].mean(), 0.0]
+    table.loc["Annual turnover"] = [12 * bt["turnover"].iloc[1:].mean()] * 2 + [12 * mix["turnover"].iloc[1:].mean(), 0.0]
     table.loc["Annual cost drag"] = [12 * (bt["gross"] - bt["net"]).mean()] * 2 + [12 * (mix["gross"] - mix["net"]).mean(), 0.0]
     with card("Performance measures"):
         st.dataframe(fmt_table(table), width="stretch", alt="Performance measures for the fund and its benchmarks")
@@ -204,7 +204,7 @@ with tabs[0]:
         f"{abs(ir_s):.2f} points of alpha a year"
         + (" (negative: this extra risk was not rewarded)." if ir_s < 0 else
            ", a modest but positive reward." if ir_s < 0.5 else ", a strong reward.") + "\n"
-        f"- **Implementation:** annual turnover {12 * bt['turnover'].mean():.0%}, costing "
+        f"- **Implementation:** annual turnover {12 * bt['turnover'].iloc[1:].mean():.0%}, costing "
         f"{12 * (bt['gross'] - bt['net']).mean():.2%} a year at {cost * 1e4:.0f} bps."
     )
 
