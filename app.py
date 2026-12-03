@@ -12,26 +12,26 @@ from data import load_data
 from strategy import (ann_stats, breakeven_cost, build_backtest, fmt_table, path_mdd, realized_vol,
                       run_portfolio, sharpe, simulate_paths, target_weights, wealth_index)
 
-C_STRAT, C_MKT, C_MIX, C_GREY = "#1f5fbf", "#c8742b", "#4f8a6b", "#8a8f98"
-INK, GRID = "#1b2433", "rgba(27,36,51,0.08)"
+C_STRAT, C_MKT, C_MIX, C_GREY = "#3b82f6", "#f59e0b", "#10b981", "#64748b"
+INK, MUTED, GRID = "#e2e8f0", "#94a3b8", "rgba(148,163,184,0.12)"
 END = "2025-12-31"
 DEFAULTS = dict(universe="US market index (1927–2025)", target=15, window=21, cap=100, cost=10, fee=0.0,
                 years=(1927, 2025))
 
 st.set_page_config(page_title="Steady Equity Fund", page_icon=":material/show_chart:", layout="wide")
 
-# One quiet chart style for every figure: app font, hairline grid, transparent background.
+# One chart style for every figure: dark slate, faint grid, transparent background.
 pio.templates["steady"] = go.layout.Template(layout=dict(
-    font=dict(family="IBM Plex Sans, sans-serif", size=13, color=INK),
-    title=dict(font=dict(size=15, color=INK), x=0, xanchor="left"),
+    font=dict(family="Inter, sans-serif", size=13, color=MUTED),
+    title=dict(font=dict(size=15, color=INK, weight=600), x=0, xanchor="left"),
     paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
     colorway=[C_STRAT, C_MKT, C_MIX, C_GREY],
     xaxis=dict(gridcolor=GRID, zeroline=False, linecolor=GRID, ticks=""),
     yaxis=dict(gridcolor=GRID, zeroline=False, linecolor=GRID, ticks=""),
     legend=dict(bgcolor="rgba(0,0,0,0)", font=dict(size=12)),
-    hoverlabel=dict(bgcolor="white", bordercolor=GRID, font=dict(family="IBM Plex Sans, sans-serif", color=INK)),
+    hoverlabel=dict(bgcolor="#0f172a", bordercolor="#1e293b", font=dict(family="Inter, sans-serif", color=INK)),
 ))
-pio.templates.default = "plotly_white+steady"
+pio.templates.default = "plotly_dark+steady"
 
 
 # ------------------------------------------------------------------------------------ data
@@ -77,31 +77,35 @@ for k, v in DEFAULTS.items():
 
 data, source = get_data()
 with st.sidebar:
-    st.subheader("Strategy")
-    universe = st.radio("Investment universe", ["US market index (1927–2025)", "SPY ETF, investable (1993–2025)"],
-                        key="universe", help="Index version: Fama-French US market, long history, no costs in the index. "
-                        "ETF version: SPY, the product a client can actually buy.")
-    etf = universe.startswith("SPY")
-    target = st.slider("Target volatility (% p.a.)", 5, 30, key="target",
-                       help="The fund scales equities so that expected volatility is about this level.") / 100
-    window = st.select_slider("Volatility window (trading days)", [10, 21, 63, 126], key="window",
-                              help="Days of daily returns used to estimate realised volatility.")
-    cap = st.slider("Maximum equity weight (%)", 50, 150, step=10, key="cap",
-                    help="100% = no leverage, as in the fund, which never borrows. Values above 100% are shown for "
-                    "analysis only: the strategy then borrows at the T-bill rate + 1%.") / 100
-    st.subheader("Costs")
-    cost = st.slider("Transaction cost (bps, one-way)", 0, 50, key="cost",
-                     help="Cost per unit of equity traded.") / 1e4
-    fee = st.slider("Management fee (% p.a.)", 0.0, 1.5, step=0.05, key="fee",
-                    help="Deducted monthly from the strategy return. The notebook's headline tables use 0.") / 100
+    st.markdown("### Strategy settings")
+    st.caption("Change an assumption and every figure updates.")
+    with st.container(border=True):
+        st.markdown(":blue[:material/tune:] **Strategy**")
+        universe = st.radio("Investment universe", ["US market index (1927–2025)", "SPY ETF, investable (1993–2025)"],
+                            key="universe", help="Index version: Fama-French US market, long history, no costs in the index. "
+                            "ETF version: SPY, the product a client can actually buy.")
+        etf = universe.startswith("SPY")
+        target = st.slider("Target volatility (% p.a.)", 5, 30, key="target",
+                           help="The fund scales equities so that expected volatility is about this level.") / 100
+        window = st.select_slider("Volatility window (trading days)", [10, 21, 63, 126], key="window",
+                                  help="Days of daily returns used to estimate realised volatility.")
+        cap = st.slider("Maximum equity weight (%)", 50, 150, step=10, key="cap",
+                        help="100% = no leverage, as in the fund, which never borrows. Values above 100% are shown for "
+                        "analysis only: the strategy then borrows at the T-bill rate + 1%.") / 100
+    with st.container(border=True):
+        st.markdown(":blue[:material/payments:] **Costs**")
+        cost = st.slider("Transaction cost (bps, one-way)", 0, 50, key="cost",
+                         help="Cost per unit of equity traded.") / 1e4
+        fee = st.slider("Management fee (% p.a.)", 0.0, 1.5, step=0.05, key="fee",
+                        help="Deducted monthly from the strategy return. The notebook's headline tables use 0.") / 100
 
-    st.subheader("Sample")
-    first_year = 1993 if etf else 1927
-    if st.session_state["years"][0] < first_year:  # switching to the ETF universe: SPY starts in 1993
-        st.session_state["years"] = (first_year, 2025)
-    years = st.slider("Sample period", first_year, 2025, key="years")
+    with st.container(border=True):
+        st.markdown(":blue[:material/date_range:] **Sample**")
+        first_year = 1993 if etf else 1927
+        if st.session_state["years"][0] < first_year:  # switching to the ETF universe: SPY starts in 1993
+            st.session_state["years"] = (first_year, 2025)
+        years = st.slider("Sample period", first_year, 2025, key="years")
     st.button("Reset to prospectus settings", on_click=reset, width="stretch", icon=":material/restart_alt:")
-    st.caption(f"Data: {source}.")
 
 start, end = f"{years[0]}-01", f"{years[1]}-12"
 if years[1] - years[0] < 3:
@@ -115,10 +119,13 @@ bname = "SPY buy-and-hold" if etf else "US market"
 infl = data["cpi"].interpolate().pct_change()
 
 # ------------------------------------------------------------------------------------ header + KPIs
-st.title("Steady Equity Fund")
-st.caption("A volatility-managed US equity portfolio · 2270 Financial Modeling group assignment · "
-           f"{bt.index[0]} to {bt.index[-1]} · all numbers net of {cost * 1e4:.0f} bps transaction costs"
-           + (f" and {fee:.2%} management fee" if fee else "") + f" · changes vs the {bname}")
+st.title(":blue[:material/monitoring:] Steady Equity Fund")
+st.caption("A volatility-managed US equity portfolio · 2270 Financial Modeling group assignment")
+with st.container(horizontal=True, gap="small"):
+    st.badge(f"{bt.index[0]} to {bt.index[-1]}", icon=":material/calendar_month:", color="blue")
+    st.badge(f"Net of {cost * 1e4:.0f} bps costs" + (f" and {fee:.2%} fee" if fee else ""), icon=":material/receipt_long:", color="gray")
+    st.badge(f"Changes vs the {bname}", icon=":material/compare_arrows:", color="gray")
+    st.badge(f"Data: {source.split(' (')[0]}", icon=":material/database:", color="green")
 
 s_net = ann_stats(net, rf, bench, infl)
 s_b = ann_stats(bench, rf, bench, infl)
@@ -219,7 +226,7 @@ so there is **no look-ahead bias**.""")
     t = bt.index.to_timestamp()
     fig.add_scatter(x=t, y=res["sigma"].shift(1).reindex(bt.index).values, name="Realised volatility",
                     line=dict(color=C_MKT, width=1), row=1, col=1)
-    fig.add_hline(y=target, line_dash="dash", line_color=INK, row=1, col=1,
+    fig.add_hline(y=target, line_dash="dash", line_color=MUTED, row=1, col=1,
                   annotation_text=f"target {target:.0%}", annotation_position="top left")
     fig.add_scatter(x=t, y=bt["weight"].values, name="Equity weight", line=dict(color=C_STRAT, width=1), row=2, col=1)
     on = rec.values > 0.5
@@ -254,7 +261,7 @@ with tabs[2]:
         dd = wi / wi.cummax() - 1
         fig.add_scatter(x=dd.index.to_timestamp(), y=dd.values, name=f"{name} (max {dd.min():.0%})",
                         line=dict(color=col, width=1.2), fill="tozeroy" if col == C_STRAT else None,
-                        fillcolor="rgba(31,95,191,0.12)")
+                        fillcolor="rgba(59,130,246,0.18)")
     fig.update_yaxes(tickformat=".0%")
     fig.update_layout(title="Drawdown from previous peak", height=380, hovermode="x unified",
                       legend=dict(orientation="h", y=1.12), margin=dict(l=10, r=10, t=70, b=10))
@@ -301,7 +308,7 @@ with tabs[3]:
     targets = (0.08, 0.10, 0.12, 0.15, 0.18, 0.20, 0.25)
     windows = (10, 21, 63, 126)
     heat = sharpe_grid(etf, targets, windows, cap, cost, start, end)
-    fig = go.Figure(go.Heatmap(z=heat.values, x=heat.columns, y=heat.index, colorscale="Blues", zmin=heat.values.min() - 0.02,
+    fig = go.Figure(go.Heatmap(z=heat.values, x=heat.columns, y=heat.index, colorscale=[[0, "#13213d"], [1, "#3b82f6"]], zmin=heat.values.min() - 0.02,
                                text=np.round(heat.values, 2), texttemplate="%{text}", hovertemplate="target %{x}, window %{y}: %{z:.2f}<extra></extra>"))
     fig.update_layout(title=f"Net Sharpe ratio by target volatility and window ({bname}: {s_b['Sharpe ratio']:.2f})",
                       xaxis_title="Target volatility", yaxis_title="Estimation window", height=360,
@@ -338,13 +345,13 @@ with tabs[4]:
 
     fig = make_subplots(rows=1, cols=2, shared_yaxes=True, subplot_titles=("Steady Equity (net)", bname))
     yrs = np.arange(1, horizon * 12 + 1) / 12
-    for j, (p, col, fill) in enumerate([(ps, C_STRAT, "rgba(31,95,191,"), (pm, C_MKT, "rgba(200,116,43,")], start=1):
+    for j, (p, col, fill) in enumerate([(ps, C_STRAT, "rgba(59,130,246,"), (pm, C_MKT, "rgba(245,158,11,")], start=1):
         q = np.percentile(p, [5, 25, 50, 75, 95], axis=0)
         for lo, hi, a in [(0, 4, 0.15), (1, 3, 0.30)]:
             fig.add_scatter(x=np.r_[yrs, yrs[::-1]], y=np.r_[q[hi], q[lo][::-1]], fill="toself", fillcolor=f"{fill}{a})",
                             line=dict(width=0), hoverinfo="skip", showlegend=False, row=1, col=j)
         fig.add_scatter(x=yrs, y=q[2], line=dict(color=col, width=2), name="Median", showlegend=False, row=1, col=j)
-        fig.add_hline(y=w0, line_dash="dash", line_color=INK, row=1, col=j)
+        fig.add_hline(y=w0, line_dash="dash", line_color=MUTED, row=1, col=j)
     fig.update_yaxes(tickprefix="$", tickformat=",.0f")
     fig.update_xaxes(title="Years")
     fig.update_layout(height=420, margin=dict(l=10, r=10, t=50, b=10),
