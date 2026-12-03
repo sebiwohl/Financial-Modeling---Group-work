@@ -4,6 +4,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
+import plotly.io as pio
 import streamlit as st
 from plotly.subplots import make_subplots
 
@@ -11,12 +12,26 @@ from data import load_data
 from strategy import (ann_stats, breakeven_cost, build_backtest, fmt_table, path_mdd, realized_vol,
                       run_portfolio, sharpe, simulate_paths, target_weights, wealth_index)
 
-C_STRAT, C_MKT, C_MIX, C_GREY = "#257de0", "#f47230", "#00b894", "#9c9c9c"
+C_STRAT, C_MKT, C_MIX, C_GREY = "#1f5fbf", "#c8742b", "#4f8a6b", "#8a8f98"
+INK, GRID = "#1b2433", "rgba(27,36,51,0.08)"
 END = "2025-12-31"
 DEFAULTS = dict(universe="US market index (1927–2025)", target=15, window=21, cap=100, cost=10, fee=0.0,
                 years=(1927, 2025))
 
-st.set_page_config(page_title="Steady Equity Fund", page_icon="📉", layout="wide")
+st.set_page_config(page_title="Steady Equity Fund", page_icon=":material/show_chart:", layout="wide")
+
+# One quiet chart style for every figure: app font, hairline grid, transparent background.
+pio.templates["steady"] = go.layout.Template(layout=dict(
+    font=dict(family="IBM Plex Sans, sans-serif", size=13, color=INK),
+    title=dict(font=dict(size=15, color=INK), x=0, xanchor="left"),
+    paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+    colorway=[C_STRAT, C_MKT, C_MIX, C_GREY],
+    xaxis=dict(gridcolor=GRID, zeroline=False, linecolor=GRID, ticks=""),
+    yaxis=dict(gridcolor=GRID, zeroline=False, linecolor=GRID, ticks=""),
+    legend=dict(bgcolor="rgba(0,0,0,0)", font=dict(size=12)),
+    hoverlabel=dict(bgcolor="white", bordercolor=GRID, font=dict(family="IBM Plex Sans, sans-serif", color=INK)),
+))
+pio.templates.default = "plotly_white+steady"
 
 
 # ------------------------------------------------------------------------------------ data
@@ -62,7 +77,7 @@ for k, v in DEFAULTS.items():
 
 data, source = get_data()
 with st.sidebar:
-    st.header("Strategy assumptions")
+    st.subheader("Strategy")
     universe = st.radio("Investment universe", ["US market index (1927–2025)", "SPY ETF, investable (1993–2025)"],
                         key="universe", help="Index version: Fama-French US market, long history, no costs in the index. "
                         "ETF version: SPY, the product a client can actually buy.")
@@ -74,16 +89,18 @@ with st.sidebar:
     cap = st.slider("Maximum equity weight (%)", 50, 150, step=10, key="cap",
                     help="100% = no leverage, as in the fund, which never borrows. Values above 100% are shown for "
                     "analysis only: the strategy then borrows at the T-bill rate + 1%.") / 100
+    st.subheader("Costs")
     cost = st.slider("Transaction cost (bps, one-way)", 0, 50, key="cost",
                      help="Cost per unit of equity traded.") / 1e4
     fee = st.slider("Management fee (% p.a.)", 0.0, 1.5, step=0.05, key="fee",
                     help="Deducted monthly from the strategy return. The notebook's headline tables use 0.") / 100
 
+    st.subheader("Sample")
     first_year = 1993 if etf else 1927
     if st.session_state["years"][0] < first_year:  # switching to the ETF universe: SPY starts in 1993
         st.session_state["years"] = (first_year, 2025)
     years = st.slider("Sample period", first_year, 2025, key="years")
-    st.button("Reset to prospectus settings", on_click=reset, width="stretch")
+    st.button("Reset to prospectus settings", on_click=reset, width="stretch", icon=":material/restart_alt:")
     st.caption(f"Data: {source}.")
 
 start, end = f"{years[0]}-01", f"{years[1]}-12"
@@ -98,24 +115,31 @@ bname = "SPY buy-and-hold" if etf else "US market"
 infl = data["cpi"].interpolate().pct_change()
 
 # ------------------------------------------------------------------------------------ header + KPIs
-st.title("📉 Steady Equity Fund")
+st.title("Steady Equity Fund")
 st.caption("A volatility-managed US equity portfolio · 2270 Financial Modeling group assignment · "
            f"{bt.index[0]} to {bt.index[-1]} · all numbers net of {cost * 1e4:.0f} bps transaction costs"
-           + (f" and {fee:.2%} management fee" if fee else ""))
+           + (f" and {fee:.2%} management fee" if fee else "") + f" · changes vs the {bname}")
 
 s_net = ann_stats(net, rf, bench, infl)
 s_b = ann_stats(bench, rf, bench, infl)
-c = st.columns(7)
-c[0].metric("CAGR", f"{s_net['CAGR']:.2%}", f"{(s_net['CAGR'] - s_b['CAGR']) * 100:+.2f} pp vs benchmark")
+c = st.columns(4)
+c[0].metric("CAGR", f"{s_net['CAGR']:.2%}", f"{(s_net['CAGR'] - s_b['CAGR']) * 100:+.2f} pp", border=True)
 c[1].metric("Volatility", f"{s_net['Ann. volatility']:.2%}", f"{(s_net['Ann. volatility'] - s_b['Ann. volatility']) * 100:+.2f} pp",
-            delta_color="inverse")
-c[2].metric("Sharpe ratio", f"{s_net['Sharpe ratio']:.2f}", f"{s_net['Sharpe ratio'] - s_b['Sharpe ratio']:+.2f}")
-c[3].metric("Max drawdown", f"{s_net['Max drawdown']:.1%}", f"{(s_net['Max drawdown'] - s_b['Max drawdown']) * 100:+.1f} pp")
-c[4].metric("Alpha (ann.)", f"{s_net['Alpha (ann.)']:.2%}", f"t = {s_net['Alpha t-stat (Newey-West)']:.2f}", delta_color="off")
-c[5].metric("Beta", f"{s_net['Beta']:.2f}", "not annualised", delta_color="off")
-c[6].metric("Information ratio", f"{s_net['Information ratio (ann.)']:.2f}", "alpha / residual volatility", delta_color="off")
+            delta_color="inverse", border=True)
+c[2].metric("Sharpe ratio", f"{s_net['Sharpe ratio']:.2f}", f"{s_net['Sharpe ratio'] - s_b['Sharpe ratio']:+.2f}", border=True)
+c[3].metric("Max drawdown", f"{s_net['Max drawdown']:.1%}", f"{(s_net['Max drawdown'] - s_b['Max drawdown']) * 100:+.1f} pp",
+            border=True)
+c = st.columns(4)
+c[0].metric("Alpha (ann.)", f"{s_net['Alpha (ann.)']:.2%}", f"t = {s_net['Alpha t-stat (Newey-West)']:.2f}",
+            delta_color="off", delta_arrow="off", border=True, help="Newey-West t-statistic, 6 lags.")
+c[1].metric("Beta", f"{s_net['Beta']:.2f}", "not annualised", delta_color="off", delta_arrow="off", border=True)
+c[2].metric("Information ratio", f"{s_net['Information ratio (ann.)']:.2f}", "alpha / residual vol.",
+            delta_color="off", delta_arrow="off", border=True)
+c[3].metric("Average equity weight", f"{res['wbar']:.0%}", f"{1 - res['wbar']:.0%} in T-bills on average",
+            delta_color="off", delta_arrow="off", border=True)
 
-tabs = st.tabs(["Performance", "How the rule works", "Risk & crises", "Robustness", "10-year simulation", "About"])
+tabs = st.tabs([":material/trending_up: Performance", ":material/tune: How the rule works", ":material/warning: Risk & crises",
+                ":material/grid_on: Robustness", ":material/stacked_line_chart: 10-year simulation", ":material/info: About"])
 
 # ------------------------------------------------------------------------------------ tab 1: performance
 with tabs[0]:
@@ -125,7 +149,7 @@ with tabs[0]:
         wi = wealth_index(r)
         fig.add_scatter(x=wi.index.to_timestamp(), y=wi.values, name=name, line=dict(color=col, width=2),
                         hovertemplate="%{x|%b %Y}: $%{y:,.2f}<extra>" + name + "</extra>")
-    fig.update_yaxes(type="log", tickprefix="$", title="Value of $1 invested (log scale)")
+    fig.update_yaxes(type="log", dtick=1, tickprefix="$", title="Value of $1 invested (log scale)")
     fig.update_layout(title="Growth of $1, starting at 1", height=470, hovermode="x unified",
                       legend=dict(orientation="h", y=1.08), margin=dict(l=10, r=10, t=70, b=10))
     st.plotly_chart(fig, width="stretch")
@@ -195,7 +219,7 @@ so there is **no look-ahead bias**.""")
     t = bt.index.to_timestamp()
     fig.add_scatter(x=t, y=res["sigma"].shift(1).reindex(bt.index).values, name="Realised volatility",
                     line=dict(color=C_MKT, width=1), row=1, col=1)
-    fig.add_hline(y=target, line_dash="dash", line_color="#333", row=1, col=1,
+    fig.add_hline(y=target, line_dash="dash", line_color=INK, row=1, col=1,
                   annotation_text=f"target {target:.0%}", annotation_position="top left")
     fig.add_scatter(x=t, y=bt["weight"].values, name="Equity weight", line=dict(color=C_STRAT, width=1), row=2, col=1)
     on = rec.values > 0.5
@@ -206,7 +230,7 @@ so there is **no look-ahead bias**.""")
             while j + 1 < len(on) and on[j + 1]:
                 j += 1
             for r_ in (1, 2):
-                fig.add_vrect(x0=t[i], x1=t[j] + pd.offsets.MonthEnd(0), fillcolor="#cccccc", opacity=0.35,
+                fig.add_vrect(x0=t[i], x1=t[j] + pd.offsets.MonthEnd(0), fillcolor=C_GREY, opacity=0.15,
                               line_width=0, layer="below", row=r_, col=1)
             i = j + 1
         else:
@@ -230,7 +254,7 @@ with tabs[2]:
         dd = wi / wi.cummax() - 1
         fig.add_scatter(x=dd.index.to_timestamp(), y=dd.values, name=f"{name} (max {dd.min():.0%})",
                         line=dict(color=col, width=1.2), fill="tozeroy" if col == C_STRAT else None,
-                        fillcolor="rgba(37,125,224,0.15)")
+                        fillcolor="rgba(31,95,191,0.12)")
     fig.update_yaxes(tickformat=".0%")
     fig.update_layout(title="Drawdown from previous peak", height=380, hovermode="x unified",
                       legend=dict(orientation="h", y=1.12), margin=dict(l=10, r=10, t=70, b=10))
@@ -314,13 +338,13 @@ with tabs[4]:
 
     fig = make_subplots(rows=1, cols=2, shared_yaxes=True, subplot_titles=("Steady Equity (net)", bname))
     yrs = np.arange(1, horizon * 12 + 1) / 12
-    for j, (p, col, fill) in enumerate([(ps, C_STRAT, "rgba(37,125,224,"), (pm, C_MKT, "rgba(244,114,48,")], start=1):
+    for j, (p, col, fill) in enumerate([(ps, C_STRAT, "rgba(31,95,191,"), (pm, C_MKT, "rgba(200,116,43,")], start=1):
         q = np.percentile(p, [5, 25, 50, 75, 95], axis=0)
         for lo, hi, a in [(0, 4, 0.15), (1, 3, 0.30)]:
             fig.add_scatter(x=np.r_[yrs, yrs[::-1]], y=np.r_[q[hi], q[lo][::-1]], fill="toself", fillcolor=f"{fill}{a})",
                             line=dict(width=0), hoverinfo="skip", showlegend=False, row=1, col=j)
         fig.add_scatter(x=yrs, y=q[2], line=dict(color=col, width=2), name="Median", showlegend=False, row=1, col=j)
-        fig.add_hline(y=w0, line_dash="dash", line_color="#333", row=1, col=j)
+        fig.add_hline(y=w0, line_dash="dash", line_color=INK, row=1, col=j)
     fig.update_yaxes(tickprefix="$", tickformat=",.0f")
     fig.update_xaxes(title="Years")
     fig.update_layout(height=420, margin=dict(l=10, r=10, t=50, b=10),
