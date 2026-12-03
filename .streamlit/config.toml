@@ -1,24 +1,24 @@
 [theme]
 base = "dark"
 primaryColor = "#3b82f6"
-backgroundColor = "#0b0f19"
-secondaryBackgroundColor = "#131b2e"
-textColor = "#e2e8f0"
+backgroundColor = "#141415"
+secondaryBackgroundColor = "#232325"
+textColor = "#ededed"
 linkColor = "#60a5fa"
-borderColor = "#1e293b"
+borderColor = "#262627"
 showWidgetBorder = false
 baseRadius = "0.5rem"
-font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
-headingFont = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
-codeFont = "JetBrains Mono:https://fonts.googleapis.com/css2?family=JetBrains+Mono&display=swap"
-headingFontWeights = [700, 600, 600, 600, 600, 600]
-headingFontSizes = ["2rem", "1.4rem", "1.15rem", "1rem", "1rem", "1rem"]
-chartCategoricalColors = ["#3b82f6", "#f59e0b", "#10b981", "#64748b"]
+font = "IBM Plex Sans:https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap"
+headingFont = "IBM Plex Sans:https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap"
+codeFont = "IBM Plex Mono:https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap"
+headingFontWeights = [500, 500, 500, 500, 500, 500]
+headingFontSizes = ["2rem", "1.25rem", "1.1rem", "1rem", "1rem", "1rem"]
+chartCategoricalColors = ["#3b82f6", "#a1a1a6", "#5c5c62", "#85858b"]
 
 [theme.sidebar]
-backgroundColor = "#0e1424"
-secondaryBackgroundColor = "#131b2e"
-borderColor = "#1e293b"
+backgroundColor = "#0f0f10"
+secondaryBackgroundColor = "#1c1c1e"
+borderColor = "#262627"
 
 [server]
 headless = true

@@ -12,24 +12,25 @@ from data import load_data
 from strategy import (ann_stats, breakeven_cost, build_backtest, fmt_table, path_mdd, realized_vol,
                       run_portfolio, sharpe, simulate_paths, target_weights, wealth_index)
 
-C_STRAT, C_MKT, C_MIX, C_GREY = "#3b82f6", "#f59e0b", "#10b981", "#64748b"
-INK, MUTED, GRID = "#e2e8f0", "#94a3b8", "rgba(148,163,184,0.12)"
+C_STRAT, C_MKT, C_MIX, C_GREY = "#3b82f6", "#a1a1a6", "#5c5c62", "#85858b"
+INK, MUTED, GRID = "#ededed", "#a1a1a6", "rgba(237,237,237,0.07)"
+MONO = "IBM Plex Mono, monospace"
 END = "2025-12-31"
 DEFAULTS = dict(universe="US index", target=15, window=21, cap=100, cost=10, fee=0.0,
                 years=(1927, 2025))
 
 st.set_page_config(page_title="Steady Equity Fund", page_icon=":material/show_chart:", layout="wide")
 
-# One chart style for every figure: dark slate, faint grid, transparent background.
+# One chart style for every figure: graphite, faint grid, mono figures on the axes.
 pio.templates["steady"] = go.layout.Template(layout=dict(
-    font=dict(family="Inter, sans-serif", size=13, color=MUTED),
-    title=dict(font=dict(size=15, color=INK, weight=600), x=0, xanchor="left"),
+    font=dict(family="IBM Plex Sans, sans-serif", size=13, color=MUTED),
+    title=dict(font=dict(size=15, color=INK, weight=500), x=0, xanchor="left"),
     paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
     colorway=[C_STRAT, C_MKT, C_MIX, C_GREY],
-    xaxis=dict(gridcolor=GRID, zeroline=False, linecolor=GRID, ticks=""),
-    yaxis=dict(gridcolor=GRID, zeroline=False, linecolor=GRID, ticks=""),
+    xaxis=dict(gridcolor=GRID, zeroline=False, linecolor=GRID, ticks="", tickfont=dict(family=MONO, size=11)),
+    yaxis=dict(gridcolor=GRID, zeroline=False, linecolor=GRID, ticks="", tickfont=dict(family=MONO, size=11)),
     legend=dict(bgcolor="rgba(0,0,0,0)", font=dict(size=12)),
-    hoverlabel=dict(bgcolor="#0f172a", bordercolor="#1e293b", font=dict(family="Inter, sans-serif", color=INK)),
+    hoverlabel=dict(bgcolor="#19191b", bordercolor="#262627", font=dict(family=MONO, color=INK)),
 ))
 pio.templates.default = "plotly_dark+steady"
 
@@ -77,8 +78,10 @@ for k, v in DEFAULTS.items():
 
 data, source = get_data()
 # shortcut: Streamlit has no sidebar-width setting, so CSS sets it (default ~300px); recheck after Streamlit upgrades.
-st.markdown("<style>section[data-testid='stSidebar']{width:210px !important;min-width:210px !important;max-width:210px !important}</style>",
-            unsafe_allow_html=True)
+st.markdown("<style>section[data-testid='stSidebar']{width:210px !important;min-width:210px !important;max-width:210px !important}"
+            "[data-testid='stMetricDelta']{background:none !important;padding:0 !important}"
+            "[data-testid='stMetricValue'],[data-testid='stMetricDelta']{font-family:'IBM Plex Mono',monospace;"
+            "font-variant-numeric:tabular-nums}</style>", unsafe_allow_html=True)
 with st.sidebar:
     st.caption("Strategy")
     universe = st.radio("Universe", ["US index", "SPY ETF"],
@@ -103,7 +106,7 @@ with st.sidebar:
         st.session_state["years"] = (first_year, 2025)
     years = st.slider("Period", first_year, 2025, key="years")
     st.button("Reset", on_click=reset, width="stretch", help="Back to the prospectus settings.")
-    st.caption(f"Data: {source}.")
+    st.caption(f"Data: {source}")
 
 start, end = f"{years[0]}-01", f"{years[1]}-12"
 if years[1] - years[0] < 3:
@@ -143,14 +146,14 @@ tabs = st.tabs(["Performance", "How the rule works", "Risk & crises", "Robustnes
 # ------------------------------------------------------------------------------------ tab 1: performance
 with tabs[0]:
     fig = go.Figure()
-    for name, r, col in [("Steady Equity (net)", net, C_STRAT), (f"Constant mix {res['wbar']:.0%} (net)", mix["net"], C_MIX),
-                         (bname, bench, C_MKT)]:
+    for name, r, col in [(f"Constant mix {res['wbar']:.0%} (net)", mix["net"], C_MIX), (bname, bench, C_MKT),
+                         ("Steady Equity (net)", net, C_STRAT)]:
         wi = wealth_index(r)
         fig.add_scatter(x=wi.index.to_timestamp(), y=wi.values, name=name, line=dict(color=col, width=2),
                         hovertemplate="%{x|%b %Y}: $%{y:,.2f}<extra>" + name + "</extra>")
     fig.update_yaxes(type="log", dtick=1, tickprefix="$", title="Value of $1 invested (log scale)")
-    fig.update_layout(title="Growth of $1, starting at 1", height=470, hovermode="x unified",
-                      legend=dict(orientation="h", y=1.08), margin=dict(l=10, r=10, t=70, b=10))
+    fig.update_layout(title="Growth of $1", height=470, hovermode="x unified",
+                      legend=dict(orientation="h", y=1.08, traceorder="reversed"), margin=dict(l=10, r=10, t=70, b=10))
     st.plotly_chart(fig, width="stretch")
 
     table = pd.DataFrame({
@@ -210,7 +213,7 @@ so there is **no look-ahead bias**.""")
     k = st.columns(3)
     k[0].metric(f"Realised volatility, {res['sigma'].index[-1]}", f"{sig_last:.1%}")
     k[1].metric("Target volatility", f"{target:.0%}")
-    k[2].metric(f"Equity weight for {res['sigma'].index[-1] + 1}", f"{w_next:.0%}", f"{1 - w_next:.0%} in T-bills", delta_color="off")
+    k[2].metric(f"Equity weight for {res['sigma'].index[-1] + 1}", f"{w_next:.0%}", f"{1 - w_next:.0%} in T-bills", delta_color="off", delta_arrow="off")
 
     rec = data["usrec"].reindex(bt.index).fillna(0)
     fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.08,
@@ -300,15 +303,20 @@ with tabs[3]:
     targets = (0.08, 0.10, 0.12, 0.15, 0.18, 0.20, 0.25)
     windows = (10, 21, 63, 126)
     heat = sharpe_grid(etf, targets, windows, cap, cost, start, end)
-    fig = go.Figure(go.Heatmap(z=heat.values, x=heat.columns, y=heat.index, colorscale=[[0, "#13213d"], [1, "#3b82f6"]], zmin=heat.values.min() - 0.02,
-                               text=np.round(heat.values, 2), texttemplate="%{text}", hovertemplate="target %{x}, window %{y}: %{z:.2f}<extra></extra>"))
+    fig = go.Figure(go.Heatmap(z=heat.values, x=heat.columns, y=heat.index, colorscale=[[0, "#19191b"], [1, "#5c5c62"]], zmin=heat.values.min() - 0.02, showscale=False,
+                               text=np.round(heat.values, 2), texttemplate="%{text:.2f}", textfont=dict(family=MONO, color=INK), hovertemplate="target %{x}, window %{y}: %{z:.2f}<extra></extra>"))
     fig.update_layout(title=f"Net Sharpe ratio by target volatility and window ({bname}: {s_b['Sharpe ratio']:.2f})",
                       xaxis_title="Target volatility", yaxis_title="Estimation window", height=360,
                       xaxis_type="category", yaxis_type="category", yaxis_autorange="reversed",
                       margin=dict(l=10, r=10, t=60, b=10))
+    cur = (f"{target:.0%}", f"{window}d")
+    if cur[0] in heat.columns and cur[1] in heat.index:
+        cx, cy = heat.columns.get_loc(cur[0]), heat.index.get_loc(cur[1])
+        fig.add_shape(type="rect", x0=cx - 0.5, x1=cx + 0.5, y0=cy - 0.5, y1=cy + 0.5, line=dict(color=C_STRAT, width=2))
     st.plotly_chart(fig, width="stretch")
     n_above = int((heat.values > s_b["Sharpe ratio"]).sum())
-    st.caption(f"{n_above} of {heat.size} parameter combinations beat the {bname}'s Sharpe ratio.")
+    st.caption(f"{n_above} of {heat.size} parameter combinations beat the {bname}'s Sharpe ratio. "
+               "The blue outline marks your current settings, when they are on the grid.")
 
     costs = tuple(np.arange(0, 0.0101, 0.0005))
     sr_c = cost_curve(etf, target, window, cap, start, end, costs)
@@ -337,7 +345,7 @@ with tabs[4]:
 
     fig = make_subplots(rows=1, cols=2, shared_yaxes=True, subplot_titles=("Steady Equity (net)", bname))
     yrs = np.arange(1, horizon * 12 + 1) / 12
-    for j, (p, col, fill) in enumerate([(ps, C_STRAT, "rgba(59,130,246,"), (pm, C_MKT, "rgba(245,158,11,")], start=1):
+    for j, (p, col, fill) in enumerate([(ps, C_STRAT, "rgba(59,130,246,"), (pm, C_MKT, "rgba(161,161,166,")], start=1):
         q = np.percentile(p, [5, 25, 50, 75, 95], axis=0)
         for lo, hi, a in [(0, 4, 0.15), (1, 3, 0.30)]:
             fig.add_scatter(x=np.r_[yrs, yrs[::-1]], y=np.r_[q[hi], q[lo][::-1]], fill="toself", fillcolor=f"{fill}{a})",
