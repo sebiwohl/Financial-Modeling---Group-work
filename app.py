@@ -12,8 +12,8 @@ from data import load_data
 from strategy import (ann_stats, breakeven_cost, build_backtest, fmt_table, path_mdd, realized_vol,
                       run_portfolio, sharpe, simulate_paths, target_weights, wealth_index)
 
-C_STRAT, C_MKT, C_MIX, C_GREY = "#3b82f6", "#a1a1a6", "#5c5c62", "#85858b"
-INK, MUTED, GRID = "#ededed", "#a1a1a6", "rgba(237,237,237,0.07)"
+C_STRAT, C_MKT, C_MIX, C_GREY = "#2563eb", "#737373", "#a3a3a3", "#8a8a8a"
+INK, MUTED, GRID = "#171717", "#525252", "rgba(23,23,23,0.07)"
 MONO = "IBM Plex Mono, monospace"
 END = "2025-12-31"
 DEFAULTS = dict(universe="US index", target=15, window=21, cap=100, cost=10, fee=0.0,
@@ -21,7 +21,7 @@ DEFAULTS = dict(universe="US index", target=15, window=21, cap=100, cost=10, fee
 
 st.set_page_config(page_title="Steady Equity Fund", page_icon=":material/show_chart:", layout="wide")
 
-# One chart style for every figure: graphite, faint grid, mono figures on the axes.
+# One chart style for every figure: light graphite, faint grid, mono figures on the axes.
 pio.templates["steady"] = go.layout.Template(layout=dict(
     font=dict(family="IBM Plex Sans, sans-serif", size=13, color=MUTED),
     title=dict(font=dict(size=15, color=INK, weight=500), x=0, xanchor="left"),
@@ -30,9 +30,9 @@ pio.templates["steady"] = go.layout.Template(layout=dict(
     xaxis=dict(gridcolor=GRID, zeroline=False, linecolor=GRID, ticks="", tickfont=dict(family=MONO, size=11)),
     yaxis=dict(gridcolor=GRID, zeroline=False, linecolor=GRID, ticks="", tickfont=dict(family=MONO, size=11)),
     legend=dict(bgcolor="rgba(0,0,0,0)", font=dict(size=12)),
-    hoverlabel=dict(bgcolor="#19191b", bordercolor="#262627", font=dict(family=MONO, color=INK)),
+    hoverlabel=dict(bgcolor="#ffffff", bordercolor="#e8e8e8", font=dict(family=MONO, color=INK)),
 ))
-pio.templates.default = "plotly_dark+steady"
+pio.templates.default = "plotly_white+steady"
 
 
 # ------------------------------------------------------------------------------------ data
@@ -256,7 +256,7 @@ with tabs[2]:
         dd = wi / wi.cummax() - 1
         fig.add_scatter(x=dd.index.to_timestamp(), y=dd.values, name=f"{name} (max {dd.min():.0%})",
                         line=dict(color=col, width=1.2), fill="tozeroy" if col == C_STRAT else None,
-                        fillcolor="rgba(59,130,246,0.18)")
+                        fillcolor="rgba(37,99,235,0.12)")
     fig.update_yaxes(tickformat=".0%")
     fig.update_layout(title="Drawdown from previous peak", height=380, hovermode="x unified",
                       legend=dict(orientation="h", y=1.12), margin=dict(l=10, r=10, t=70, b=10))
@@ -303,7 +303,7 @@ with tabs[3]:
     targets = (0.08, 0.10, 0.12, 0.15, 0.18, 0.20, 0.25)
     windows = (10, 21, 63, 126)
     heat = sharpe_grid(etf, targets, windows, cap, cost, start, end)
-    fig = go.Figure(go.Heatmap(z=heat.values, x=heat.columns, y=heat.index, colorscale=[[0, "#19191b"], [1, "#5c5c62"]], zmin=heat.values.min() - 0.02, showscale=False,
+    fig = go.Figure(go.Heatmap(z=heat.values, x=heat.columns, y=heat.index, colorscale=[[0, "#ffffff"], [1, "#c4c4c4"]], zmin=heat.values.min() - 0.02, showscale=False,
                                text=np.round(heat.values, 2), texttemplate="%{text:.2f}", textfont=dict(family=MONO, color=INK), hovertemplate="target %{x}, window %{y}: %{z:.2f}<extra></extra>"))
     fig.update_layout(title=f"Net Sharpe ratio by target volatility and window ({bname}: {s_b['Sharpe ratio']:.2f})",
                       xaxis_title="Target volatility", yaxis_title="Estimation window", height=360,
@@ -345,7 +345,7 @@ with tabs[4]:
 
     fig = make_subplots(rows=1, cols=2, shared_yaxes=True, subplot_titles=("Steady Equity (net)", bname))
     yrs = np.arange(1, horizon * 12 + 1) / 12
-    for j, (p, col, fill) in enumerate([(ps, C_STRAT, "rgba(59,130,246,"), (pm, C_MKT, "rgba(161,161,166,")], start=1):
+    for j, (p, col, fill) in enumerate([(ps, C_STRAT, "rgba(37,99,235,"), (pm, C_MKT, "rgba(115,115,115,")], start=1):
         q = np.percentile(p, [5, 25, 50, 75, 95], axis=0)
         for lo, hi, a in [(0, 4, 0.15), (1, 3, 0.30)]:
             fig.add_scatter(x=np.r_[yrs, yrs[::-1]], y=np.r_[q[hi], q[lo][::-1]], fill="toself", fillcolor=f"{fill}{a})",
