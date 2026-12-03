@@ -15,7 +15,7 @@ from strategy import (ann_stats, breakeven_cost, build_backtest, fmt_table, path
 C_STRAT, C_MKT, C_MIX, C_GREY = "#3b82f6", "#f59e0b", "#10b981", "#64748b"
 INK, MUTED, GRID = "#e2e8f0", "#94a3b8", "rgba(148,163,184,0.12)"
 END = "2025-12-31"
-DEFAULTS = dict(universe="US market index (1927–2025)", target=15, window=21, cap=100, cost=10, fee=0.0,
+DEFAULTS = dict(universe="US index", target=15, window=21, cap=100, cost=10, fee=0.0,
                 years=(1927, 2025))
 
 st.set_page_config(page_title="Steady Equity Fund", page_icon=":material/show_chart:", layout="wide")
@@ -76,36 +76,34 @@ for k, v in DEFAULTS.items():
     st.session_state.setdefault(k, v)
 
 data, source = get_data()
+# shortcut: Streamlit has no sidebar-width setting, so CSS sets it (default ~300px); recheck after Streamlit upgrades.
+st.markdown("<style>section[data-testid='stSidebar']{width:210px !important;min-width:210px !important;max-width:210px !important}</style>",
+            unsafe_allow_html=True)
 with st.sidebar:
-    st.markdown("### Strategy settings")
-    st.caption("Change an assumption and every figure updates.")
-    with st.container(border=True):
-        st.markdown(":blue[:material/tune:] **Strategy**")
-        universe = st.radio("Investment universe", ["US market index (1927–2025)", "SPY ETF, investable (1993–2025)"],
-                            key="universe", help="Index version: Fama-French US market, long history, no costs in the index. "
-                            "ETF version: SPY, the product a client can actually buy.")
-        etf = universe.startswith("SPY")
-        target = st.slider("Target volatility (% p.a.)", 5, 30, key="target",
-                           help="The fund scales equities so that expected volatility is about this level.") / 100
-        window = st.select_slider("Volatility window (trading days)", [10, 21, 63, 126], key="window",
-                                  help="Days of daily returns used to estimate realised volatility.")
-        cap = st.slider("Maximum equity weight (%)", 50, 150, step=10, key="cap",
-                        help="100% = no leverage, as in the fund, which never borrows. Values above 100% are shown for "
-                        "analysis only: the strategy then borrows at the T-bill rate + 1%.") / 100
-    with st.container(border=True):
-        st.markdown(":blue[:material/payments:] **Costs**")
-        cost = st.slider("Transaction cost (bps, one-way)", 0, 50, key="cost",
-                         help="Cost per unit of equity traded.") / 1e4
-        fee = st.slider("Management fee (% p.a.)", 0.0, 1.5, step=0.05, key="fee",
-                        help="Deducted monthly from the strategy return. The notebook's headline tables use 0.") / 100
-
-    with st.container(border=True):
-        st.markdown(":blue[:material/date_range:] **Sample**")
-        first_year = 1993 if etf else 1927
-        if st.session_state["years"][0] < first_year:  # switching to the ETF universe: SPY starts in 1993
-            st.session_state["years"] = (first_year, 2025)
-        years = st.slider("Sample period", first_year, 2025, key="years")
-    st.button("Reset to prospectus settings", on_click=reset, width="stretch", icon=":material/restart_alt:")
+    st.caption("Strategy")
+    universe = st.radio("Universe", ["US index", "SPY ETF"],
+                        key="universe", help="Index version: Fama-French US market, long history, no costs in the index. "
+                        "ETF version: SPY, the product a client can actually buy. The index starts in 1927, SPY in 1993.")
+    etf = universe.startswith("SPY")
+    target = st.slider("Target vol. (%)", 5, 30, key="target",
+                       help="The fund scales equities so that expected volatility is about this level.") / 100
+    window = st.select_slider("Vol. window (days)", [10, 21, 63, 126], key="window",
+                              help="Days of daily returns used to estimate realised volatility.")
+    cap = st.slider("Max equity (%)", 50, 150, step=10, key="cap",
+                    help="100% = no leverage, as in the fund, which never borrows. Values above 100% are shown for "
+                    "analysis only: the strategy then borrows at the T-bill rate + 1%.") / 100
+    st.caption("Costs")
+    cost = st.slider("Trading cost (bps)", 0, 50, key="cost",
+                     help="One-way cost per unit of equity traded.") / 1e4
+    fee = st.slider("Fee (% p.a.)", 0.0, 1.5, step=0.05, key="fee",
+                    help="Deducted monthly from the strategy return. The notebook's headline tables use 0.") / 100
+    st.caption("Sample")
+    first_year = 1993 if etf else 1927
+    if st.session_state["years"][0] < first_year:  # switching to the ETF universe: SPY starts in 1993
+        st.session_state["years"] = (first_year, 2025)
+    years = st.slider("Period", first_year, 2025, key="years")
+    st.button("Reset", on_click=reset, width="stretch", help="Back to the prospectus settings.")
+    st.caption(f"Data: {source}.")
 
 start, end = f"{years[0]}-01", f"{years[1]}-12"
 if years[1] - years[0] < 3:
@@ -119,34 +117,28 @@ bname = "SPY buy-and-hold" if etf else "US market"
 infl = data["cpi"].interpolate().pct_change()
 
 # ------------------------------------------------------------------------------------ header + KPIs
-st.title(":blue[:material/monitoring:] Steady Equity Fund")
-st.caption("A volatility-managed US equity portfolio · 2270 Financial Modeling group assignment")
-with st.container(horizontal=True, gap="small"):
-    st.badge(f"{bt.index[0]} to {bt.index[-1]}", icon=":material/calendar_month:", color="blue")
-    st.badge(f"Net of {cost * 1e4:.0f} bps costs" + (f" and {fee:.2%} fee" if fee else ""), icon=":material/receipt_long:", color="gray")
-    st.badge(f"Changes vs the {bname}", icon=":material/compare_arrows:", color="gray")
-    st.badge(f"Data: {source.split(' (')[0]}", icon=":material/database:", color="green")
+st.title("Steady Equity Fund")
+st.caption(f"Volatility-managed US equities · {bt.index[0]} to {bt.index[-1]} · net of {cost * 1e4:.0f} bps costs"
+           + (f" and {fee:.2%} fee" if fee else "") + f" · changes vs the {bname}")
 
 s_net = ann_stats(net, rf, bench, infl)
 s_b = ann_stats(bench, rf, bench, infl)
 c = st.columns(4)
-c[0].metric("CAGR", f"{s_net['CAGR']:.2%}", f"{(s_net['CAGR'] - s_b['CAGR']) * 100:+.2f} pp", border=True)
+c[0].metric("CAGR", f"{s_net['CAGR']:.2%}", f"{(s_net['CAGR'] - s_b['CAGR']) * 100:+.2f} pp")
 c[1].metric("Volatility", f"{s_net['Ann. volatility']:.2%}", f"{(s_net['Ann. volatility'] - s_b['Ann. volatility']) * 100:+.2f} pp",
-            delta_color="inverse", border=True)
-c[2].metric("Sharpe ratio", f"{s_net['Sharpe ratio']:.2f}", f"{s_net['Sharpe ratio'] - s_b['Sharpe ratio']:+.2f}", border=True)
-c[3].metric("Max drawdown", f"{s_net['Max drawdown']:.1%}", f"{(s_net['Max drawdown'] - s_b['Max drawdown']) * 100:+.1f} pp",
-            border=True)
+            delta_color="inverse")
+c[2].metric("Sharpe ratio", f"{s_net['Sharpe ratio']:.2f}", f"{s_net['Sharpe ratio'] - s_b['Sharpe ratio']:+.2f}")
+c[3].metric("Max drawdown", f"{s_net['Max drawdown']:.1%}", f"{(s_net['Max drawdown'] - s_b['Max drawdown']) * 100:+.1f} pp")
 c = st.columns(4)
 c[0].metric("Alpha (ann.)", f"{s_net['Alpha (ann.)']:.2%}", f"t = {s_net['Alpha t-stat (Newey-West)']:.2f}",
-            delta_color="off", delta_arrow="off", border=True, help="Newey-West t-statistic, 6 lags.")
-c[1].metric("Beta", f"{s_net['Beta']:.2f}", "not annualised", delta_color="off", delta_arrow="off", border=True)
+            delta_color="off", delta_arrow="off", help="Newey-West t-statistic, 6 lags.")
+c[1].metric("Beta", f"{s_net['Beta']:.2f}", "not annualised", delta_color="off", delta_arrow="off")
 c[2].metric("Information ratio", f"{s_net['Information ratio (ann.)']:.2f}", "alpha / residual vol.",
-            delta_color="off", delta_arrow="off", border=True)
+            delta_color="off", delta_arrow="off")
 c[3].metric("Average equity weight", f"{res['wbar']:.0%}", f"{1 - res['wbar']:.0%} in T-bills on average",
-            delta_color="off", delta_arrow="off", border=True)
+            delta_color="off", delta_arrow="off")
 
-tabs = st.tabs([":material/trending_up: Performance", ":material/tune: How the rule works", ":material/warning: Risk & crises",
-                ":material/grid_on: Robustness", ":material/stacked_line_chart: 10-year simulation", ":material/info: About"])
+tabs = st.tabs(["Performance", "How the rule works", "Risk & crises", "Robustness", "10-year simulation", "About"])
 
 # ------------------------------------------------------------------------------------ tab 1: performance
 with tabs[0]:
