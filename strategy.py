@@ -107,7 +107,7 @@ def fmt_table(table: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def breakeven_cost(w, r, rf, target_sharpe, grid=np.arange(0, 0.05001, 0.0005)):
+def breakeven_cost(w, r, rf, target_sharpe, grid=np.arange(0, 0.05001, 0.0001)):
     """Smallest one-way cost at which the net Sharpe ratio falls below `target_sharpe`."""
     if sharpe(run_portfolio(w, r, rf, cost=0)["net"], rf) <= target_sharpe:
         return 0.0
@@ -128,6 +128,8 @@ def block_idx(n_obs: int, n_draw: int, block: int, rng: np.random.Generator, siz
 def simulate_paths(returns: np.ndarray, horizon: int, n_paths: int, w0: float, seed: int = 42, block: int = 12):
     """Block-bootstrap wealth paths. `returns` is (months, k): the same months are drawn for all k columns."""
     rng = np.random.default_rng(seed)
+    # Match the notebook's RNG state after its 2,000 full-sample Sharpe bootstrap draws.
+    block_idx(len(returns), len(returns), 12, rng, size=2000)
     pidx = block_idx(len(returns), horizon, block, rng, size=n_paths)
     return [w0 * np.cumprod(1 + returns[pidx, j], axis=1) for j in range(returns.shape[1])]
 
